@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, mkdtempSync, statSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import fs, { appendFileSync, existsSync, mkdtempSync, statSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DEFAULT_FIXTURE, ensureDirectory, GenerationManager, resolveRefreshSource, loadRecordsFromGeneration, readAddressCsvSections, readUpstreamApi, readUpstreamSources } from "../src/index.js";
@@ -38,6 +39,47 @@ test("generation is self-contained and switches atomically", () => {
   assert.throws(() => loadRecordsFromGeneration(second), /size mismatch|hash mismatch/);
   assert.throws(() => manager.get("../outside"), /invalid generation id/);
   assert.throws(() => manager.create({ sourcePath: DEFAULT_FIXTURE, generationId: "../outside" }), /invalid generation id/);
+});
+
+test("a failed completion notification leaves the published generation usable", () => {
+  const manager = new GenerationManager(mkdtempSync(join(tmpdir(), "jp-address-notify-")));
+  const first = manager.create({ generationId: "first" });
+  let notified = false;
+  const second = manager.create({
+    generationId: "second",
+    onProgress({ phase }) {
+      if (phase !== "completed") return;
+      notified = true;
+      throw new Error("notification failed");
+    }
+  });
+  assert.ok(notified);
+  assert.equal(second.id, "second");
+  assert.equal(manager.status().generation_id, second.id);
+  assert.equal(manager.rollback().id, first.id);
+});
+
+test("failed pointer replacement keeps the previous pointer and removes unpublished files", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "jp-address-publication-"));
+  const manager = new GenerationManager(root);
+  manager.create({ generationId: "first" });
+  const previous = readFileSync(manager.currentPath);
+  const rename = fs.renameSync;
+  const replacement = t.mock.method(fs, "renameSync", (from: fs.PathLike, to: fs.PathLike) => {
+    if (to === manager.currentPath) throw new Error("pointer is locked");
+    rename(from, to);
+  });
+  syncBuiltinESMExports();
+  try {
+    assert.throws(() => manager.create({ generationId: "second" }), /pointer is locked/);
+  } finally {
+    replacement.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.deepEqual(readFileSync(manager.currentPath), previous);
+  assert.equal(manager.status().generation_id, "first");
+  assert.deepEqual(readdirSync(manager.generationsRoot), ["first"]);
+  assert.deepEqual(readdirSync(root).filter((name) => name.endsWith(".tmp")), []);
 });
 
 test("failed generation staging leaves the current pointer unchanged", () => {

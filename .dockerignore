@@ -1,0 +1,16 @@
+**
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.base.json
+!packages/
+!packages/*/package.json
+!packages/*/tsconfig.json
+!packages/*/src/**
+!packages/web/index.html
+!packages/web/vite.config.ts
+!packages/contracts/schemas/**
+!deploy/*.mjs
+!NOTICE.md
+!LICENSE
+!deploy/service.test.mjs

@@ -10,6 +10,7 @@
   {"id":"tochigi-utsunomiya","code":"09201","prefecture":"栃木県","city":"宇都宮市","oaza_cho":"塙田","latitude":36.5657,"longitude":139.8836,"source":"fixture"},
   {"id":"gunma-maebashi","code":"10201","prefecture":"群馬県","city":"前橋市","oaza_cho":"大手町","latitude":36.3895,"longitude":139.0634,"source":"fixture"},
   {"id":"saitama-saitama","code":"11100","prefecture":"埼玉県","city":"さいたま市","ward":"浦和区","oaza_cho":"高砂","latitude":35.8617,"longitude":139.6455,"source":"fixture"},
+  {"id":"saitama-kawagoe-renjakucho","code":"11201","prefecture":"埼玉県","city":"川越市","oaza_cho":"連雀町","latitude":35.919047,"longitude":139.482729,"source":"CODH 112010380 CC BY 4.0"},
   {"id":"chiba-chiba","code":"12100","prefecture":"千葉県","city":"千葉市","ward":"中央区","oaza_cho":"市場町","latitude":35.6074,"longitude":140.1065,"source":"fixture"},
   {"id":"tokyo-shinjuku","code":"13104","prefecture":"東京都","city":"新宿区","oaza_cho":"西新宿","chome":"2丁目","latitude":35.6895,"longitude":139.6917,"rsdt":true,"source":"fixture"},
   {"id":"kanagawa-yokohama","code":"14100","prefecture":"神奈川県","city":"横浜市","ward":"中区","oaza_cho":"日本大通","latitude":35.4437,"longitude":139.638,"source":"fixture"},

@@ -8,6 +8,8 @@ from typing import Any, Dict, Iterable, Mapping, Optional
 
 import httpx
 
+from .identity import API_URL, CloudAuth
+
 
 class JPAddressError(RuntimeError):
     """Raised when the server returns a documented error response."""
@@ -28,6 +30,14 @@ class JPAddressClient:
         self._admin_headers = {"Authorization": f"Bearer {admin_token or token}"} if (admin_token or token) else {}
         self._client = httpx.Client(base_url=self.base_url, headers=self._headers, timeout=timeout)
 
+    @classmethod
+    def cloud(cls, mode: str = "user", timeout: float = 610.0) -> "JPAddressClient":
+        """Use the active gcloud user or the attached Cloud Run service account."""
+        auth = CloudAuth(mode)
+        client = cls(API_URL, timeout=timeout)
+        client._client.auth = auth
+        return client
+
     def close(self) -> None:
         self._client.close()
 
@@ -41,19 +51,31 @@ class JPAddressClient:
         if admin:
             kwargs.setdefault("headers", self._admin_headers)
         response = self._client.request(method, path, **kwargs)
+        if self.base_url == API_URL and (response.is_redirect or response.status_code in (401, 403)):
+            raise JPAddressError(f"HTTP {response.status_code}: Google のログインと API の利用権限を確認してください")
         try:
             payload = response.json()
         except ValueError:
             payload = {"text": response.text}
-        if response.status_code >= 400:
+        if not response.is_success:
             raise JPAddressError(f"HTTP {response.status_code}: {payload.get('error', payload)}")
         return payload
 
     def search(self, query: str, limit: int = 20) -> Dict[str, Any]:
         return self._request("POST", "/v1/search", json={"query": query, "limit": limit})
 
-    def normalize(self, query: str) -> Optional[Dict[str, Any]]:
-        return self._request("POST", "/v1/normalize", json={"query": query}).get("result")
+    def reverse(self, latitude: float, longitude: float, radius_m: float = 1000, limit: int = 5) -> Dict[str, Any]:
+        """Find nearby registered points, including all ties at the limit."""
+        return self._request("POST", "/v1/reverse", json={
+            "latitude": latitude, "longitude": longitude, "radius_m": radius_m, "limit": limit
+        })
+
+    def normalize(self, query: str, limit: int = 20, *, kind: Optional[str] = None) -> Dict[str, Any]:
+        """Return the selected result and all requested candidates, including route stations."""
+        body: Dict[str, Any] = {"query": query, "limit": limit}
+        if kind is not None:
+            body["kind"] = kind
+        return self._request("POST", "/v1/normalize", json=body)
 
     def dataset(self) -> Dict[str, Any]:
         return self._request("GET", "/v1/dataset")
@@ -103,7 +125,7 @@ class JPAddressClient:
 
     def batch_result(self, batch_id: str) -> bytes:
         response = self._client.get(f"/v1/batches/{batch_id}/result")
-        if response.status_code >= 400:
+        if not response.is_success:
             raise JPAddressError(f"HTTP {response.status_code}: {response.text}")
         return response.content
 

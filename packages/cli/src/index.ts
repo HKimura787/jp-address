@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { AddressSearchEngine } from "@jp-address/core";
 import type { BatchColumnMapping, BatchOutputMode } from "@jp-address/contracts";
-import { DEFAULT_DATA_ROOT, DEFAULT_FIXTURE, GenerationManager, createEngineForGeneration, resolveRefreshSource } from "@jp-address/indexer";
+import { DEFAULT_DATA_ROOT, DEFAULT_FIXTURE, GenerationManager, createEngineForGeneration, resolveRefreshSource, reverseGeocode, verifyGeneration } from "@jp-address/indexer";
 import { BatchService } from "@jp-address/server";
 import { createApp } from "@jp-address/server";
 
@@ -27,6 +27,24 @@ async function main(): Promise<void> {
     const app = await createApp({ dataRoot, fixturePath: fixture, host });
     await app.listen({ host, port });
     console.log(JSON.stringify({ service: "jp-address", host, port, data_root: dataRoot, dataset: manager.status() }));
+    return;
+  }
+  if (command === "reverse") {
+    const numericOption = (name: string): number | undefined => {
+      if (!args.includes(name)) return undefined;
+      const value = option(args, name);
+      if (!value?.trim() || value.startsWith("--")) throw new Error(`${name} requires a number`);
+      return Number(value);
+    };
+    const latitude = numericOption("--latitude");
+    const longitude = numericOption("--longitude");
+    if (latitude === undefined || longitude === undefined) {
+      throw new Error("usage: jp-address reverse --latitude <degrees> --longitude <degrees> [--radius-m <metres>] [--limit <count>]");
+    }
+    const request = { latitude, longitude, radius_m: numericOption("--radius-m"), limit: numericOption("--limit") };
+    const generation = manager.ensureFixture(fixture);
+    verifyGeneration(generation);
+    console.log(JSON.stringify(reverseGeocode(generation, request), null, 2));
     return;
   }
   if (command === "search") {
@@ -68,7 +86,7 @@ async function main(): Promise<void> {
     console.log(JSON.stringify({ status: "completed", generation_id: result.id, record_count: result.manifest.record_count }, null, 2));
     return;
   }
-  throw new Error("commands: serve, search, batch, data status, data refresh, data rollback");
+  throw new Error("commands: serve, search, reverse, batch, data status, data refresh, data rollback");
 }
 
 main().catch((error) => {

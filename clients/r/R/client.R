@@ -8,10 +8,8 @@ jpaddress_client <- function(base_url = "http://127.0.0.1:8787", token = NULL, a
 jpaddress_request <- function(client, method, path, body = NULL, admin = FALSE) {
   request <- httr2::request(paste0(client$base_url, path)) |>
     httr2::req_method(method)
-  selected_token <- if (admin) client$admin_token else client$token
-  if (!is.null(selected_token)) request <- httr2::req_headers(request, Authorization = paste("Bearer", selected_token))
   if (!is.null(body)) request <- httr2::req_body_json(request, body, auto_unbox = TRUE)
-  response <- httr2::req_perform(request)
+  response <- perform_request(client, request, admin)
   httr2::resp_body_json(response, simplifyVector = TRUE)
 }
 
@@ -21,10 +19,20 @@ jpaddress_search <- function(client, query, limit = 20) {
   jpaddress_request(client, "POST", "/v1/search", list(query = query, limit = limit))
 }
 
+#' Find nearby registered points, including all ties at the limit
+#' @export
+jpaddress_reverse <- function(client, latitude, longitude, radius_m = 1000, limit = 5) {
+  jpaddress_request(client, "POST", "/v1/reverse", list(
+    latitude = latitude, longitude = longitude, radius_m = radius_m, limit = limit
+  ))
+}
+
 #' Normalize one address
 #' @export
-jpaddress_normalize <- function(client, query) {
-  jpaddress_request(client, "POST", "/v1/normalize", list(query = query))$result
+jpaddress_normalize <- function(client, query, limit = 20, kind = NULL) {
+  body <- list(query = query, limit = limit)
+  if (!is.null(kind)) body$kind <- kind
+  jpaddress_request(client, "POST", "/v1/normalize", body)
 }
 
 #' Read dataset status
@@ -43,8 +51,7 @@ jpaddress_batch_status <- function(client, batch_id) jpaddress_request(client, "
 #' @export
 jpaddress_batch_result <- function(client, batch_id) {
   request <- httr2::request(paste0(client$base_url, "/v1/batches/", batch_id, "/result"))
-  if (!is.null(client$token)) request <- httr2::req_headers(request, Authorization = paste("Bearer", client$token))
-  httr2::resp_body_string(httr2::req_perform(request))
+  httr2::resp_body_string(perform_request(client, request))
 }
 
 #' Start an explicit dataset refresh

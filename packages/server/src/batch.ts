@@ -1,13 +1,15 @@
+import { findCandidates,splitTown } from "./normalize.js";
 import { randomUUID } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import iconv from "iconv-lite";
 import { join, resolve } from "node:path";
-import type { AddressComponents, BatchColumnMapping, BatchJob, BatchOutputMode, BatchStatus, SearchResult } from "@jp-address/contracts";
-import { AddressSearchEngine } from "@jp-address/core";
-import type { GenerationManager, GenerationRef } from "@jp-address/indexer";
+import type { AddressComponents, BatchColumnMapping, BatchJob, BatchOutputMode, BatchStatus, SearchResult, SearchResponse, ReverseResponse } from "@jp-address/contracts";
+import { AddressSearchEngine, isPlaceName } from "@jp-address/core";
+import { reverseGeocode, type GenerationManager, type GenerationRef } from "@jp-address/indexer";
 import { alignCsvRow, escapeCsv, iterateCsvRows, neutralizeFormula, scanCsvFile, type CsvEncoding } from "./csv.js";
 
-const RETENTION_MS = 24 * 60 * 60 * 1000;
+const managed = Boolean(process.env.IAP_AUDIENCE || process.env.API_AUDIENCE);
+const RETENTION_MS = (managed ? 15 : 1440) * 60 * 1000;
 /** Rows written per result append + checkpoint. */
 const CHECKPOINT_ROWS = 200;
 /** Upper bound between checkpoints when individual searches are slow. */
@@ -19,6 +21,7 @@ const BATCH_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a
 // change the result. If no clear header exists, the first column is the
 // deterministic, least-surprising fallback.
 const DEFAULT_ADDRESS_HEADERS = [
+  "検索キーワード","キーワード","keyword","keywords","検索語","名称",
   "住所",
   "住所文字列",
   "検索住所",
@@ -37,6 +40,7 @@ const DEFAULT_ADDRESS_HEADERS = [
 ] as const;
 
 export interface BatchCreateOptions {
+  review?:boolean;
   input?: Buffer | string;
   inputPath?: string;
   encoding?: "utf-8" | "utf-8-bom" | "cp932";
@@ -93,11 +97,16 @@ function defaultAddressColumn(headers: string[]): number {
 function composeAddress(row: string[], headers: string[], mapping?: BatchColumnMapping): string {
   if (!mapping) return (row[defaultAddressColumn(headers)] ?? "").trim();
   if (mapping.address) return row[headers.indexOf(mapping.address)] ?? "";
-  const fields: Array<keyof BatchColumnMapping> = ["prefecture", "county", "city", "ward", "oaza_cho", "chome", "koaza", "block", "house_number", "parcel_number"];
-  return fields.map((field) => {
+  const value = (field: keyof BatchColumnMapping) => {
     const header = mapping[field];
-    return header ? row[headers.indexOf(header)] ?? "" : "";
-  }).filter(Boolean).join(" ");
+    return header ? (row[headers.indexOf(header)] ?? "").trim() : "";
+  };
+  const fields: Array<keyof BatchColumnMapping> = ["prefecture", "county", "city", "ward", "oaza_cho"];
+  const chome = value("chome").replace(/^([0-9０-９一二三四五六七八九十百〇]+)$/u, "$1丁目");
+  const block = value("block");
+  const house = value("house_number");
+  const separator = block && house && !/(?:番地?|-)$/u.test(block) ? "-" : "";
+  return [...fields.map(value), chome, value("koaza"), block + separator + house, value("parcel_number")].join("");
 }
 
 function validateMapping(headers: string[], mapping?: BatchColumnMapping): void {
@@ -107,6 +116,58 @@ function validateMapping(headers: string[], mapping?: BatchColumnMapping): void 
       throw new Error(`column mapping for ${field} references a missing CSV header: ${header}`);
     }
   }
+}
+
+type RowStatus = "success" | "ambiguous" | "unmatched" | "error";
+
+function coordinateColumns(headers: string[], mapping?: BatchColumnMapping) {
+  const names = headers.map(normalizedHeader);
+  if (mapping || DEFAULT_ADDRESS_HEADERS.some(name => names.includes(name))) return;
+  const lat = names.flatMap((n,i) => ["緯度","latitude","lat"].includes(n) ? [i] : []);
+  const lon = names.flatMap((n,i) => ["経度","longitude","lng","lon"].includes(n) ? [i] : []);
+  if (lat.length === 1 && lon.length === 1) return { lat: lat[0], lon: lon[0] };
+  if (lat.length || lon.length) throw new Error("CSV requires one latitude and one longitude column");
+}
+
+const nearestColumns = ["jp_nearest_address", "jp_latitude", "jp_longitude", "jp_point_level", "jp_distance_m", "jp_generation_id"];
+
+export interface DetailIndex {
+  stations?:(query:string)=>SearchResult[];
+  area?:(lon:number,lat:number)=>AddressComponents|undefined;
+  refine?:(query:string,base:SearchResponse,limit:number,auto:boolean)=>SearchResponse;
+  places?:(query:string,limit:number)=>SearchResponse;
+  rail?:(query:string, limit:number, auto:boolean, explicit:boolean, geometry:boolean)=>SearchResponse;
+  counts: Record<string, {rows:number; located:number}>;
+  search(query:string,limit:number,auto:boolean,addressOnly?:boolean):Promise<SearchResponse|undefined>;
+  reverse(base:ReverseResponse,limit?:number):Promise<ReverseResponse>;
+}
+export async function addressLookup(engine:AddressSearchEngine,detail:DetailIndex|undefined,query:string,limit:number,auto:boolean,id:string,version:string,addressOnly=false):Promise<SearchResponse> {
+  const special=await detail?.search(query,limit,auto,addressOnly);
+  if(special)return special;
+  const options={generationId:id,datasetVersion:version,limit};
+  const first=auto?engine.normalize(query,options):null;
+  const base=auto?{query,normalized_query:query,results:first?[first]:[],candidate_count:first?.candidate_count??0,generation_id:id,dataset_version:version}:engine.search(query,options);
+  return detail?.refine?.(query,base,limit,auto)??base;
+}
+export type DetailSource = (id:string) => DetailIndex;
+async function nearestRow(ref: GenerationRef, row: string[], pair: {lat:number; lon:number}, details?:DetailIndex, choices?:unknown[][]): Promise<[RowStatus, unknown[]]> {
+  const values = [row[pair.lat].trim(), row[pair.lon].trim()];
+  const empty = ["", "", "", "unmatched", "", ref.id,...Array(16).fill("")];
+  if (!values.every(value => /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/u.test(value))) return ["error", empty];
+  const [latitude, longitude] = values.map(Number);
+  if (Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return ["error", empty];
+  const limit=choices?5:1;
+  const base = reverseGeocode(ref, { latitude, longitude, limit });
+  const { results } = details ? await details.reverse(base,limit) : base;
+  if (!results.length) return ["unmatched", empty];
+  const rows=results.map(hit=>{
+  const c=hit.components??{};
+  return [hit.address, hit.latitude, hit.longitude, hit.point_level, hit.distance_m, ref.id, hit.address,
+    Math.max(0,1-hit.distance_m/base.radius_m),hit.distance_m===0?"high":"low",
+    c.prefecture,c.county,c.city,c.ward,c.oaza_cho,c.chome,c.koaza,c.block,c.house_number,c.parcel_number,...splitTown(c)];});
+  choices?.push(...rows);
+  if(results[1]?.distance_m===results[0].distance_m)return ["ambiguous",empty];
+  return ["success",rows[0]];
 }
 
 function outputColumns(mode: BatchOutputMode): string[] {
@@ -134,14 +195,14 @@ export class BatchService {
   private stopped = false;
   private readonly cleanupTimer: NodeJS.Timeout;
 
-  constructor(root: string, manager: GenerationManager, engines: (id: string) => AddressSearchEngine, generations: (id: string) => GenerationRef) {
+  constructor(root: string, manager: GenerationManager, engines: (id: string) => AddressSearchEngine, generations: (id: string) => GenerationRef, private readonly details?: DetailSource) {
     this.root = resolve(root);
     this.manager = manager;
     this.engines = engines;
     this.generations = generations;
     mkdirSync(this.root, { recursive: true });
     this.cleanupExpired();
-    this.cleanupTimer = setInterval(() => this.cleanupExpired(), 60 * 60 * 1000);
+    this.cleanupTimer = setInterval(() => this.cleanupExpired(), managed ? 60000 : 3600000);
     this.cleanupTimer.unref();
   }
 
@@ -170,13 +231,18 @@ export class BatchService {
       } else throw new Error("CSV input is required");
       if (statSync(inputPath).size > 100 * 1024 * 1024) throw new Error("CSV exceeds the 100 MB limit");
       const delimiter = options.delimiter ?? ",";
+      if (managed && statSync(inputPath).size > 5 * 1024 * 1024) throw new Error("CSVは5 MBまでです");
       const scan = scanCsvFile(inputPath, options.encoding, delimiter);
+      if (managed && scan.row_count > 1000)
+        throw new Error("CSVは5 MB・1,000行までです");
       if (scan.row_count > 100000) throw new Error("CSV exceeds the 100,000 row limit");
       validateMapping(scan.headers, options.mapping);
+      coordinateColumns(scan.headers, options.mapping);
       const job: BatchJob = { id, status: "queued", created_at: new Date().toISOString(), generation_id: options.generation.id, output_mode: options.outputMode ?? "standard", encoding: scan.encoding, delimiter, column_mapping: options.mapping, total_rows: scan.row_count, processed_rows: 0, succeeded_rows: 0, ambiguous_rows: 0, unmatched_rows: 0, error_rows: 0 };
+      if(options.review)writeFileSync(join(path,"review"),"1");
       atomicJson(join(path, "job.json"), job);
       // Scheduling keeps POST latency bounded and makes the operation resumable.
-      setImmediate(() => { void this.process(id); });
+      if (!managed) setImmediate(() => { void this.process(id); });
       return job;
     } catch (error) {
       rmSync(path, { recursive: true, force: true });
@@ -216,13 +282,22 @@ export class BatchService {
       job = { ...job, status: "running", started_at: job.started_at ?? new Date().toISOString() };
       atomicJson(jobPath, job);
       const resultPath = join(path, "result.csv");
-      const columns = outputColumns(job.output_mode);
-      const expectedHeaders = [...scan.headers, ...columns];
+      const pair = coordinateColumns(scan.headers, job.column_mapping);
+      const detail = this.details?.(job.generation_id);
+      const reverseRef = pair && this.generations(job.generation_id);
+      const columns = pair ? [...nearestColumns,"jp_normalized_address","jp_match_score","jp_confidence","jp_prefecture","jp_county","jp_city","jp_ward","jp_oaza_cho","jp_chome","jp_koaza","jp_block","jp_house_number","jp_parcel_number","jp_town","jp_oaza","jp_small_area"] : [...outputColumns(job.output_mode),"jp_name","jp_town","jp_oaza","jp_small_area"];
+      const review=existsSync(join(path,"review"));
+      const expectedHeaders = [...scan.headers, ...columns,...(review?["jp_review"]:[]), "jp_status"];
       if (existsSync(resultPath)) {
         // The result is always written comma-separated, whatever delimiter
         // the input uses.
         const persisted = scanCsvFile(resultPath, "utf-8", ",");
-        if (persisted.headers.join("\u0000") !== expectedHeaders.join("\u0000")) throw new Error("batch result header changed while resuming");
+        // A partial file from the previous schema counted ambiguous rows
+        // twice. Recompute from the immutable input rather than mix formats.
+        if (persisted.headers.join("\u0000") === [...scan.headers, ...columns].join("\u0000")) {
+          Object.assign(job, { processed_rows: 0, succeeded_rows: 0, ambiguous_rows: 0, unmatched_rows: 0, error_rows: 0 });
+          atomicJson(jobPath, job);
+        } else if (persisted.headers.join("\u0000") !== expectedHeaders.join("\u0000")) throw new Error("batch result header changed while resuming");
         // Result rows are appended before their checkpoint. If the process
         // stopped in that window the extra rows are dropped and reprocessed,
         // so the row counters in the checkpoint stay exact.
@@ -253,17 +328,47 @@ export class BatchService {
         // result and must be skipped; resume at physicalIndex 2.
         if (physicalIndex <= job.processed_rows) continue;
         const row = alignCsvRow(rawRow, scan.headers);
-        const address = composeAddress(row, scan.headers, job.column_mapping);
-        let result: SearchResult | null = null;
-        let failed = false;
-        try { result = engine.normalize(address, { generationId: job.generation_id, datasetVersion: job.generation_id }); } catch { failed = true; }
-        // Each row is counted in exactly one of error / succeeded / unmatched.
-        if (failed) job.error_rows += 1;
-        else if (result) {
-          job.succeeded_rows += 1;
-          if (result.confidence !== "high") job.ambiguous_rows += 1;
-        } else job.unmatched_rows += 1;
-        pending.push(`${[...row, ...resultValues(result, job.output_mode)].map((value) => escapeCsv(neutralizeFormula(value))).join(",")}\r\n`);
+        let status: RowStatus;
+        let values: unknown[];
+        const choices:unknown[][]=[];
+        let query="",total=0;
+        const output=(r:SearchResult|null)=>[...resultValues(r,job.output_mode),r?.place||r?.railway?r.address:"",...splitTown(r?.components??{})];
+        if (pair && reverseRef) {
+          query=row[pair.lat]+", "+row[pair.lon];
+          [status, values] = await nearestRow(reverseRef, row, pair, detail,review?choices:undefined);
+        } else {
+          const address = composeAddress(row, scan.headers, job.column_mapping);
+          query=address;
+          let result: SearchResult | null = null;
+          try {
+            if(review || detail || /\s/u.test(address.trim())){
+              const found=await findCandidates(address,review?20:2,detail,q=>addressLookup(engine,detail,q,100,false,job.generation_id,job.generation_id));
+              total=found.candidate_count;
+              if(review)for(const r of found.results)choices.push(output(r));
+              result=found.results[0]??null;
+              if(result && (found.route || found.results[1]?.match_score===result.match_score)) result={...result,confidence:"low"};
+            }else result = (await addressLookup(engine, detail, address, 1, true, job.generation_id, job.generation_id)).results[0] ?? null;
+            if (result) {
+              status = result.confidence === "high" && result.latitude !== undefined && result.longitude !== undefined
+                ? "success" : "ambiguous";
+            } else {
+              status = isPlaceName(address) && engine.search(address, { limit: 1 }).candidate_count > 1
+                ? "ambiguous" : "unmatched";
+            }
+          } catch { status = "error"; }
+          // Keep the candidate for review, but only export usable coordinates.
+          if (result && status !== "success") {
+            result = { ...result, latitude: undefined, longitude: undefined, point_level: "unmatched", point_level_rank: 0 };
+          }
+          values=output(result);
+        }
+        if(review)values.push(JSON.stringify({query,columns,total:total||choices.length,
+          options:choices.map(option=>option.map(v=>String(neutralizeFormula(v)??"")))}));
+        if (status === "success") job.succeeded_rows++;
+        else if (status === "ambiguous") job.ambiguous_rows++;
+        else if (status === "unmatched") job.unmatched_rows++;
+        else job.error_rows++;
+        pending.push(`${[...row, ...values, status].map((value) => escapeCsv(neutralizeFormula(value))).join(",")}\r\n`);
         job.processed_rows = physicalIndex;
         if (pending.length >= CHECKPOINT_ROWS || Date.now() - lastFlush >= CHECKPOINT_INTERVAL_MS) {
           flush();
@@ -283,6 +388,7 @@ export class BatchService {
       // The job directory may already be gone (retention cleanup or shutdown).
       try { atomicJson(jobPath, job); } catch { /* nothing left to record */ }
     } finally {
+      if (managed && (job.status === "completed" || job.status === "failed")) rmSync(join(path,"input.csv"), {force:true});
       this.running.delete(id);
     }
   }
