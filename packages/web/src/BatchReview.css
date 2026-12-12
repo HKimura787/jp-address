@@ -1,0 +1,31 @@
+.batch-review { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; width:100%; min-width:0; font-size:14px; }
+.batch-review .br-bar { display:flex; align-items:center; gap:8px 14px; flex-wrap:wrap; }
+.br-bar strong { overflow-wrap:anywhere; }
+.batch-review label { display:flex; gap:8px; align-items:center; cursor:pointer; }
+.batch-review input { accent-color:var(--blue); width:17px; height:17px; flex:none; margin:0; }
+.br-scroll { max-height:clamp(155px,30vh,340px); overflow:auto; border:1px solid var(--line); border-radius:10px; scroll-padding-top:42px; }
+.br-scroll table { width:100%; font-variant-numeric:tabular-nums; font-size:13px; border-spacing:0; text-align:left; white-space:nowrap; }
+.br-scroll th,.br-scroll td { padding:10px; border-bottom:1px solid var(--line); }
+.br-scroll th { position:sticky; top:0; background:#f4f7fc; color:var(--muted); z-index:1; }
+.br-scroll tr { cursor:pointer; }
+.br-scroll tr:hover,.br-scroll tr[aria-selected=true] { background:#eef5ff; }
+.br-scroll tr[aria-selected=true] td:first-child { box-shadow:inset 3px 0 var(--blue); }
+.br-scroll td strong,.br-choices span,.br-choices small { display:block; }
+.br-scroll td:nth-child(5) { min-width:180px; max-width:260px; white-space:normal; overflow-wrap:anywhere; }
+.batch-review .br-query,.batch-review .br-query:hover:not(:disabled) { background:none; color:var(--blue); text-align:left; padding:0; white-space:normal; min-width:95px; max-width:175px; font-size:14px; overflow-wrap:anywhere; }
+.br-warn { color:#9e4908; font-weight:600; }
+.br-detail { scroll-margin-block:12px; }
+.br-split { display:grid; grid-template-columns:minmax(0,1.45fr) minmax(0,1fr); margin-top:10px; gap:12px; --map-size:clamp(260px,42vh,430px); }
+.br-split .hit-map { height:var(--map-size); }
+.br-empty { padding:18px; border-radius:10px; background:#f5f8fc; color:var(--muted); margin:0; }
+.br-choices { max-height:var(--map-size); overflow:auto; border:1px solid var(--line); border-radius:10px; }
+.br-choices label { padding:10px; line-height:1.6; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
+.br-choices .br-selected { background:#eef5ff; }
+.br-choices label:last-child { border:none; }
+.br-actions { justify-content:flex-end; border-top:1px solid var(--line); padding-top:14px; }
+@media(max-width:760px) {
+  .br-split { grid-template-columns:minmax(0,1fr); --map-size:clamp(205px,32vh,300px); }
+  .br-choices { max-height:215px; }
+  .br-scroll th,.br-scroll td { padding:9px 6px; }
+  .br-actions button { flex:auto; }
+}

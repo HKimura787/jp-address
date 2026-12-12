@@ -2,38 +2,17 @@
 
 jp-address 本体のソースコードは MIT ライセンス（`LICENSE`）です。ただし、実行時に取り込む住所データと、一部の依存ソフトウェアには別の条件があります。再配布・公開の際は、このファイルを同梱してください。
 
-## 1. 住所データ（リポジトリには含まれません）
-
-jp-address は、次のデータを**利用者が自分で取得して取り込む**構成です。データ本体はこのリポジトリに含まれません。取り込んだ世代（`data/generations/`、`sources/` にコピーされる upstream の原ファイルを含む）は `.gitignore` で除外されています。upstream（`japanese-addresses-v2`）はこのリポジトリの外に置きます。
-
-| データ | 提供元 | 条件 |
-|--------|--------|------|
-| Geolonia 住所データ（`japanese-addresses-v2` の生成物） | Geolonia, Inc. <https://github.com/geolonia/japanese-addresses-v2> | CC BY 4.0（<https://creativecommons.org/licenses/by/4.0/deed.ja>）。生成スクリプトは MIT |
-| アドレス・ベース・レジストリ | デジタル庁 <https://www.digital.go.jp/policies/base_registry_address> | 提供元の利用規約に従う |
-| 位置参照情報（大字・町丁目レベル） | 国土交通省 <https://nlftp.mlit.go.jp/isj/>（upstream の `DATA.md` に元データとして記載され、町字データの生成で使われています） | 提供元の利用規約に従う |
-
-### 出典表記の例
-
-取り込んだデータや、そこから生成した結果（`index.sqlite`、API の検索結果、CSV 出力など）を第三者へ提供する場合は、次のような出典を明記してください。
-
-> 本データは Geolonia 住所データ（CC BY 4.0）を加工して作成しています。元データ: デジタル庁 アドレス・ベース・レジストリ、国土交通省 位置参照情報。
-
-- CC BY 4.0 の条件（出典の表示、ライセンスへのリンク、改変した旨の表示）を満たしてください。
-- デジタル庁・国土交通省の利用規約は、取得時点のものを各自で確認してください。この文書は法的助言ではありません。
-- 世代ごとの `manifest.json` に、元データの更新日・upstream commit・ソースファイルのハッシュが記録されます。出典の特定に使えます。
+## 1. 全国データ
+全国データは同梱しません。デジタル庁のアドレス・ベース・レジストリ、国土交通省の国土数値情報、総務省統計局の国勢調査町丁・字等別境界データを加工する場合は、各配布元の利用条件を確認してください。[交通・施設のデータ出典](places/README.md)
 
 ## 2. fixture データ
 
-`fixtures/addresses.json` は、動作確認用に作成した小規模データです（都道府県庁所在地付近の市区町村・町字などを、小数点以下数桁の概数座標で記したもの）。upstream のデータを複製したものではありません。精度は保証せず、実用の検索には使えません。詳細は `fixtures/README.md` を参照してください。
+`fixtures/addresses.json` は、動作確認用に作成した小規模データです（都道府県庁所在地付近の市区町村・町字などを、小数点以下数桁の概数座標で記したもの）。upstream のデータを複製したものではありません。精度は保証せず、実用の検索には使えません。詳細は [動作確認データの説明](fixtures/README.md)を参照してください。
 
-## 3. WebUI の地図
+埼玉県川越市連雀町の座標は[『国勢調査町丁・字等別境界データセット』（CODH作成）](https://geoshape.ex.nii.ac.jp/ka/resource/11/112010380.html)の図形中心点です。「令和2年国勢調査町丁・字等別境界データ」（e-Stat）を加工。 [doi:10.20676/00000450](https://doi.org/10.20676/00000450) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。町字名と中心点を抽出し、住所レコード形式に変換しました。
 
-WebUI（`packages/web`）の地図表示モードは、既定で `osm` です。`osm` のとき OpenStreetMap の標準タイルサーバー（`tile.openstreetmap.org`）へタイルを要求します。
-
-- 地図データ © OpenStreetMap contributors（ODbL）。画面上の出典表示は削除しないでください。
-- OpenStreetMap のタイル利用ポリシー（<https://operations.osmfoundation.org/policies/tiles/>）に従ってください。大量アクセスや業務利用には、自前のタイルサーバーか商用タイルを使ってください。
-- 外部へ地図を取りに行かない場合は、地図モードを `none`、または `VITE_INTERNAL_TILE_URL` で内部タイルを指定する `internal` にします。
-- 検索語・住所本文はタイル要求に含まれません（送られるのはタイル座標と、ブラウザが付ける通常の HTTP ヘッダです）。
+## 3. 地図
+[地理院タイル（標準地図）](https://maps.gsi.go.jp/development/ichiran.html#std)を表示します。表示範囲のタイルは国土地理院から取得します。
 
 ## 4. 依存ソフトウェア
 

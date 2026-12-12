@@ -26,17 +26,36 @@ paths:
             application/json: { schema: { $ref: '#/components/schemas/SearchResponse' } }
         '422': { description: Invalid request }
         '503': { description: Dataset unavailable }
-  /v1/normalize:
+  /v1/reverse:
     post:
+      description: Find registered points within a radius in metres. This does not establish administrative boundaries. All ties at the limit are included.
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/SearchRequest'
+              $ref: '#/components/schemas/ReverseRequest'
       responses:
-        '200': { description: Best candidate or null result, content: { application/json: { schema: { $ref: '#/components/schemas/NormalizeResponse' } } } }
+        '200':
+          description: Points ordered by distance, or an empty results array if none are in range.
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ReverseResponse' } }
+        '401': { description: Missing or invalid read token }
+        '422': { description: 'Invalid coordinates, radius or limit' }
+        '503': { description: Dataset unavailable }
+  /v1/normalize:
+    post:
+      description: Searches addresses, places and railways. By default, lines return all stations regardless of limit. Set kind to place for facilities only or railway for stations and line geometries. Scoped queries require the corresponding index.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NormalizeRequest'
+      responses:
+        '200': { description: Candidates and a single result if selected, content: { application/json: { schema: { $ref: '#/components/schemas/NormalizeResponse' } } } }
         '422': { description: Invalid request }
+        '503': { description: Index unavailable }
   /v1/batches:
     post:
       description: Submit JSON csv text or multipart/form-data with one CSV file. Limit 100 MB and 100,000 rows.
@@ -54,9 +73,9 @@ paths:
                 file: { type: string, format: binary }
                 encoding: { type: string, enum: [utf-8, utf-8-bom, cp932] }
                 output_mode: { type: string, enum: [simple, standard, full] }
-                column_mapping: { type: string, description: JSON object such as {"address":"住所"} }
+                column_mapping: { type: string, description: 'JSON object such as {"address":"住所"}' }
       responses:
-        '202': { description: Queued job, with generation_id fixed at submission time }
+        '202': { description: 'Queued job, with generation_id fixed at submission time' }
         '422': { description: Invalid CSV or request }
   /v1/batches/{id}:
     get:
@@ -98,11 +117,21 @@ components:
       $ref: '../packages/contracts/schemas/api.schema.json#/$defs/searchRequest'
     SearchResponse:
       $ref: '../packages/contracts/schemas/api.schema.json#/$defs/searchResponse'
+    ReverseRequest:
+      $ref: '../packages/contracts/schemas/api.schema.json#/$defs/reverseRequest'
+    ReverseResponse:
+      $ref: '../packages/contracts/schemas/api.schema.json#/$defs/reverseResponse'
+    NormalizeRequest:
+      $ref: '../packages/contracts/schemas/api.schema.json#/$defs/normalizeRequest'
     NormalizeResponse:
       type: object
-      required: [query, result]
+      required: [query, result, results, route, generation_id, candidate_count]
       properties:
         query: { type: string, minLength: 1, maxLength: 500 }
+        results: { type: array, items: { $ref: '#/components/schemas/SearchResult' } }
+        route: { type: boolean, description: True for a station list. In this case result is null. }
+        generation_id: { type: string }
+        candidate_count: { type: integer, minimum: 0 }
         result: { nullable: true, allOf: [{ $ref: '#/components/schemas/SearchResult' }] }
     SearchResult:
       $ref: '../packages/contracts/schemas/api.schema.json#/$defs/searchResult'

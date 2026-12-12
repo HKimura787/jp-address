@@ -5,7 +5,10 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameS
 import { dirname, join, relative, resolve } from "node:path";
 import { TextDecoder } from "node:util";
 import type { AddressRecord, DatasetStatus } from "@jp-address/contracts";
-import { NORMALIZER_VERSION, AddressSearchEngine, normalizeText } from "@jp-address/core";
+import { searchText, sqliteEngine } from "./search.js";
+import { NORMALIZER_VERSION, AddressSearchEngine, normalizeText, collectAdminNames, collectNumberedTownNames } from "@jp-address/core";
+
+export { reverseGeocode } from "./reverse.js";
 
 export const GENERATION_FORMAT_VERSION = "1.0.0" as const;
 const REPO_ROOT = existsSync(join(process.cwd(), "fixtures")) ? process.cwd() : resolve(process.cwd(), "../..");
@@ -785,23 +788,32 @@ function createSQLiteFromStaging(path: string, staging: Database.Database): void
         machiaza_id TEXT,
         source TEXT
       );
-      CREATE INDEX addresses_pref_idx ON addresses(prefecture);
+      CREATE INDEX addresses_pref_idx ON addresses(prefecture, city, ward);
       CREATE INDEX addresses_code_idx ON addresses(code);
+      CREATE TABLE search_names (kind TEXT, name TEXT, PRIMARY KEY(kind, name)) WITHOUT ROWID;
       CREATE VIRTUAL TABLE addresses_fts USING fts5(id UNINDEXED, address, prefecture, county, city, ward, oaza_cho, chome, koaza, tokenize='trigram');
     `);
     const insert = db.prepare(ADDRESS_INSERT_SQL);
+    const adminNames = new Set<string>();
+    const numberedTownNames = new Set<string>();
     const insertFts = db.prepare("INSERT INTO addresses_fts (id, address, prefecture, county, city, ward, oaza_cho, chome, koaza) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
     const rows = staging.prepare(`SELECT ${ADDRESS_COLUMNS} FROM staged_addresses ORDER BY row_order`).iterate() as IterableIterator<Record<string, unknown>>;
     const transaction = db.transaction(() => {
       for (const row of rows) {
         const record = recordFromSqlRow(row);
         insert.run(recordSqlParams(record));
-        const address = [record.prefecture, record.county, record.city, record.ward, record.oaza_cho, record.chome, record.koaza, record.block, record.house_number, record.parcel_number, record.other].filter(Boolean).join("");
+        const address = searchText(record);
+        for (const name of collectAdminNames([record])) adminNames.add(name);
+        for (const name of collectNumberedTownNames([record])) numberedTownNames.add(name);
         insertFts.run(record.id, address, record.prefecture, record.county ?? null, record.city, record.ward ?? null, record.oaza_cho ?? null, record.chome ?? null, record.koaza ?? null);
       }
+      const insertName = db.prepare("INSERT INTO search_names VALUES (?, ?)");
+      for (const name of adminNames) insertName.run("admin", name);
+      for (const name of numberedTownNames) insertName.run("town", name);
     });
     transaction();
-    db.pragma("user_version = 1");
+    db.exec("CREATE INDEX addresses_point_idx ON addresses(latitude, longitude) WHERE latitude IS NOT NULL AND longitude IS NOT NULL");
+    db.pragma("user_version = 3");
   } finally {
     db.close();
   }
@@ -817,14 +829,13 @@ function inferUpstreamCommit(sourcePath: string): string {
 
 function atomicWriteJson(path: string, value: unknown): void {
   const temporary = `${path}.${process.pid}.${randomUUID()}.tmp`;
-  writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`, "utf8");
   try {
+    writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`, "utf8");
+    // If replacement is denied, the previous pointer must remain readable.
     renameSync(temporary, path);
   } catch (error) {
-    // Windows does not replace an existing file with rename. The fallback is
-    // limited to the pointer file and happens only after the new file exists.
-    rmSync(path, { force: true });
-    renameSync(temporary, path);
+    rmSync(temporary, { force: true });
+    throw error;
   }
 }
 
@@ -874,6 +885,7 @@ export class GenerationManager {
     const target = join(this.generationsRoot, id);
     if (existsSync(target)) throw new Error(`generation already exists: ${id}`);
     mkdir(staging);
+    let published: GenerationRef;
     let promoted = false;
     let staged: StagedSource | undefined;
     try {
@@ -950,10 +962,9 @@ export class GenerationManager {
       verifyGeneration({ id, path: staging, manifest });
       renameSync(staging, target);
       promoted = true;
+      published = { id, path: target, manifest };
       const previous = this.current();
       atomicWriteJson(this.currentPath, { generation_id: id, previous_generation_id: previous?.generation_id, switched_at: new Date().toISOString() } satisfies CurrentPointer);
-      options.onProgress?.({ phase: "completed", progress: 1 });
-      return { id, path: target, manifest };
     } catch (error) {
       // A pointer publication failure after promotion must not leave an
       // orphaned, apparently valid generation behind. The previous
@@ -962,6 +973,13 @@ export class GenerationManager {
       rmSync(promoted ? target : staging, { recursive: true, force: true });
       throw error;
     }
+    // Publication is final. A notification failure must not undo or misreport it.
+    try {
+      options.onProgress?.({ phase: "completed", progress: 1 });
+    } catch (error) {
+      console.warn(`Generation ${id} published, but its completion notification failed`, error);
+    }
+    return published;
   }
 
   acquireRefreshLock(): () => void {
@@ -1114,5 +1132,6 @@ export function verifyGeneration(ref: GenerationRef): void {
 }
 
 export function createEngineForGeneration(ref: GenerationRef): AddressSearchEngine {
-  return new AddressSearchEngine(loadRecordsFromGeneration(ref));
+  verifyGeneration(ref);
+  return sqliteEngine(join(ref.path, "index.sqlite"), recordFromSqlRow);
 }

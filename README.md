@@ -2,9 +2,11 @@
 
 ローカルのデータだけで動く、日本住所の検索・正規化・ジオコーディング基盤です。検索ロジックは `@jp-address/core` に集約し、Fastify API、CLI、WebUI、Python/R クライアントが同じ契約（API 型）を使います。
 
-- 外部のジオコーディング API に住所を送りません（検索時の外部通信なし）。
+- 外部のジオコーディング API に住所を送りません。地図を表示すると国土地理院からタイルを取得します。
 - データは「世代」単位で管理し、検証済みの世代だけを現行に切り替えます。前の世代へのロールバックもできます。
 - 全国データの取得・生成は、明示的に実行したときだけ動きます。
+
+[全国データの作成と検証手順](tasks/national-validation.md)と[かな・ローマ字の辞書設定](packages/core/READINGS.md)を参照してください。付属の49件は動作確認用です。
 
 ## 目次
 
@@ -40,7 +42,7 @@
 .\scripts\with-node.ps1 pnpm run generate:fixture
 ```
 
-`generate:fixture` は、動作確認用の小規模データ（`fixtures/addresses.json`、約 48 件）から最初の世代を作ります。実用の検索には、後述の全国データを取り込んでください。
+`generate:fixture` は、動作確認用の小規模データ（`fixtures/addresses.json`、49 件）から最初の世代を作ります。実用の検索には、後述の全国データを取り込んでください。
 
 ### API サーバーの起動
 
@@ -66,19 +68,7 @@ curl http://127.0.0.1:8787/v1/health
 
 ### 全国データの取り込み
 
-全国データは、upstream（`japanese-addresses-v2`）の生成物を取り込みます。ネットワーク・ディスク・時間を大きく使うため、**自動では実行されません**。内容と容量を確認した上で、次を実行してください。
-
-```powershell
-.\scripts\run-upstream.ps1            # 状態確認のみ（-RunAll なしでは生成しない）
-.\scripts\run-upstream.ps1 -RunAll    # upstream の全データを取得・生成
-.\scripts\with-node.ps1 pnpm run generate:upstream
-```
-
-- upstream のリポジトリは読み取り専用で扱い、この リポジトリからは変更しません。生成前後で upstream の git 状態が変わると、スクリプトは中断します。
-- upstream の場所は、`-Upstream` 引数（`run-upstream.ps1`）または環境変数 `JP_ADDRESS_UPSTREAM`（`generate:upstream`）で指定します。既定値は作者の開発環境のパス（`E:\AppDev\japanese-addresses-v2`）なので、別の環境では必ず指定してください。
-- 取り込みは、upstream の JSON／バイト範囲ファイルを 1 ファイルずつ読み、正規化済みの行を一時 `ingest.sqlite` に格納します。`addresses.json`、`rsdt.json`、`parcel.json`、最終の `index.sqlite` は、この一時 DB からストリーミング生成されます。検証後に一時 DB は削除されます。全国件数分のレコード配列や ID 重複 Map を Node.js のヒープに持ちません。
-- upstream のダミー町字行（`machiaza_id=0000000`）に対応する空名範囲は、`地番,` / `住居表示,` のように町字名が空でも取り込みます。ただし、同一自治体 JSON に空名行がない範囲は未知の町字としてエラーにし、欠測を黙って補完しません。
-- 北方領土 6 自治体（コード `16951`、`16969`、`16977`、`16985`、`16993`、`17001`）は、upstream の `ja.json` にだけ存在し、町字 JSON がありません。行政レコードは保持し、町字・住所システム行はスキップします。この扱いは、コード・都道府県・郡・市町村名の固定 allowlist に一致する場合だけです。その他の自治体ファイルの欠落はエラーとし、現行世代を維持します。
+全国データの作成には [ABR の取り込み手順](tasks/national-validation.md) を参照してください。別途作成済みの JSON データを使う場合は JP_ADDRESS_UPSTREAM を設定し、pnpm run generate:upstream を実行します。
 
 ## 3. 使い方
 
@@ -90,6 +80,7 @@ CLI は `@jp-address/cli`（コマンド名 `jp-address`）です。先に `pnpm
 |----------|------|
 | `serve [--host H] [--port P]` | API サーバーを起動します |
 | `search --query "<住所>" [--limit N]` | 検索結果を JSON で表示します |
+| `reverse --latitude 35.918918 --longitude 139.482637 --radius-m 1000 --limit 5` | 近い登録点を距離順に返します |
 | `batch --input <csv> [--encoding E] [--mapping JSON] [--output-mode M]` | CSV を一括処理し、結果ファイルのパスを表示します |
 | `data status` | 現行世代の情報を表示します |
 | `data refresh [--source PATH\|fixture]` | データから新しい世代を作り、検証後に切り替えます。`--source` 省略時は現行世代の取り込み元を再構築します |
@@ -104,10 +95,24 @@ jp-address data status
 
 ### WebUI
 
-- 検索: 住所を入力すると、候補、一致の段階（`match_level`）、座標の段階（`point_level`）、スコア、一致根拠を確認できます。
-- 地図: 既定は OpenStreetMap の標準タイルを使います。**外部へ地図を取りに行きたくない場合は「なし」または「社内タイル」を選んでください**（社内タイルは `VITE_INTERNAL_TILE_URL` を設定します）。検索語はタイル要求に含まれません。
-- バッチ: CSV をアップロードし、列の対応付けと出力モードを指定して一括処理できます。
+- 住所・緯度経度を検索すると、候補と地理院地図のピンを確認できます。追加データを読み込むと駅・路線・交差点・バス停・港・施設も検索できます。
+- CSV・Excel（.xlsx）の一括処理では行を選んで候補を地図で確認できます。初期選択は最高スコアの候補です。確定しないまま保存すると警告が表示されます。
 - データ: 世代情報の確認と、データ更新ができます。LAN 公開の API に接続する場合は、画面の「LAN トークン」欄に読み取りまたは管理トークンを入力します（データ更新には管理トークン）。
+
+### 住所の表記と逆引き
+
+先頭の郵便番号（例 `〒163-8001`）を分離し、番地に続く建物名や階・部屋表記を除いて照合します。郵便番号だけの検索、住所との整合性検査、建物の位置特定は行いません。廣・縣・區などの異体字と辞書にある読みを扱えます。
+
+検索欄に `35.918918, 139.482637` のように緯度、経度の順に入力し、半径を指定して「逆引き」を押します。APIでは `POST /v1/reverse` に `{"latitude":35.918918,"longitude":139.482637,"radius_m":1000,"limit":5}` を送ります。半径は0より大きく50,000 m以下、件数は1〜100で、既定値はそれぞれ1,000 mと5件です。同距離なら指定件数を超えて返す場合があります。距離は球面距離です。行政界内にあるかどうかは判定しません。
+
+### 商店会名・施設名から町字を検索する
+
+「連雀町繁栄会」「川越市連雀町公民館」のように、町字名に組織や施設の種類が続く名称を入力できます。付属データで「連雀町繁栄会」を検索すると、埼玉県川越市連雀町の[町域の図形中心点](NOTICE.md#2-fixture-データ)が表示されます。施設の所在地や看板の位置は特定できません。
+
+- 末尾の「繁栄会」「商店街振興組合」「商店街」「商店会」「商工会」「自治会」「町内会」「公民館」「集会所」「自治会館」「町内会館」を除いて、登録された町字を照合します。名称から抽出した結果には API で `inferred_from: "place_name"` が付きます。
+- 収録範囲内で同名の町字が複数ある場合は、市区町村を付けてください。「三の丸商店街」だけでは正規化は `null`、CSV は曖昧になります。候補が一つでも、別地域に同じ名称がある可能性があります。
+- CSV は元の名称と `jp_point_level`（標準・詳細出力）を確認してください。`oaza_cho` は町字の代表点です。
+- 以前の付属データを使用中の場合は、取り込み元がこのリポジトリの `fixtures/addresses.json` であることを確認し、`jp-address data refresh` で更新してください。既存の全国データは自動で変更されません。
 
 ## 4. API リファレンス
 
@@ -115,8 +120,9 @@ jp-address data status
 
 | メソッド・パス | 説明 |
 |----------------|------|
+| `POST /v1/reverse` | 緯度・経度から近い登録点と距離を返します |
 | `POST /v1/search` | 住所を検索し、候補を返します |
-| `POST /v1/normalize` | 住所を正規化し、最良の結果を返します |
+| `POST /v1/normalize` | 住所・施設・駅・路線の候補と単一結果を返します |
 | `POST /v1/batches` | CSV 一括処理を開始します（JSON または multipart） |
 | `GET /v1/batches/{id}` | バッチの進捗を取得します |
 | `GET /v1/batches/{id}/result` | 結果 CSV（UTF-8）を取得します |
@@ -133,12 +139,14 @@ curl -X POST http://127.0.0.1:8787/v1/search `
   -d '{ "query": "広島県 高原町", "limit": 20 }'
 ```
 
-`/v1/normalize` も同じ形式で、`{ "query": "...", "result": { ... } }` を返します。
+`/v1/normalize` は query を受け取り、result（単一結果または null）、results（候補）、candidate_count、route、generation_id を返します。通常は上位20件です。路線名では全駅を返します。kind に place を指定すると施設に限定し、railway では駅または路線の形状を取得します。
 
 結果には、住所の構成要素（`components`）、`match_level`、`point_level`、`match_kind`（`administrative` / `residence` / `parcel`）、`match_score`、`score_gap`、`confidence`（`high` / `medium` / `low`）、一致根拠（`matched_terms`）、データ世代 ID（`generation_id`）が含まれます。
 
 - `match_level`: 住所のどこまで一致したか（`prefecture` < `municipality` < `oaza_cho` < `chome` < `koaza` < `block` < `residence` / `parcel`、不一致は `unmatched`）。
-- `point_level`: 返した座標がどの段階のものか。住所の一致より粗い座標のことがあります。
+- `point_level`: 返した座標がどの段階のものか。該当する代表点がない場合は `unmatched` となり、座標は返しません。
+- 入力した番・号を代表点の住所に表示する場合も、`match_level` と一致根拠には登録データで確認できた範囲だけを使います。丁目が食い違う場合は、その丁目の座標を使いません。
+- 明示した都道府県・市区町村と矛盾する候補を除外します。同じ根拠で複数の地点が残る場合、検索で候補を確認できますが、正規化では座標を確定しません。
 
 ### ステータスコード
 
@@ -179,7 +187,11 @@ JSON で送る場合は `{ "csv": "<CSV本文>", "encoding": "utf-8", "column_ma
 
 ### 出力
 
-入力の全列に、`jp_` で始まる列を追加します。`output_mode` で追加列を選びます。
+住所列と列指定がなく、緯度（緯度、latitude、lat）と経度（経度、longitude、lon、lng）が各1列あるときは半径1 kmの逆引きになります。最寄りの登録住所 `jp_nearest_address`、その座標、地点の精度、距離 `jp_distance_m`、世代ID、判定を返します。同距離の最寄り候補が複数なら曖昧、圏外は不一致、範囲外の数値や空欄はエラーです。
+
+全モードの末尾に `jp_status` が付きます。住所検索では、確信度がhighで座標がある行だけが成功（success）です。要確認の候補や代表点のない行は曖昧（ambiguous）、候補なしは不一致（unmatched）、処理例外はエラー（error）です。4区分は重複しません。成功以外の緯度・経度は空欄です。曖昧行の住所は確認用の候補です。
+
+住所検索では入力の全列に、`jp_` で始まる列を追加します。`output_mode` で追加列を選びます。
 
 | モード | 追加される列 |
 |--------|--------------|
@@ -211,7 +223,9 @@ jp-address data rollback                     # 前世代へ戻す
 jp-address data rollback --generation-id <ID>
 ```
 
-古い世代は自動では削除されません。容量が必要なときは、現行・前世代以外を手動で整理してください。
+新しく生成する世代は SQLite の全文検索で候補を絞ってから照合します。旧形式の世代も読み込めますが、検索時に全行を順次照合します。高速化を適用するには、取り込み元を確認して `jp-address data refresh` を実行してください。
+
+古い世代は自動では削除されません。容量が必要なときは、現行・前世代と未完了のバッチが使用する世代を残して手動で整理してください。
 
 ## 7. 設定（環境変数）
 
@@ -225,10 +239,9 @@ jp-address data rollback --generation-id <ID>
 | `JP_ADDRESS_DATA_ROOT` | `data/` | 世代・バッチの保存先 |
 | `JP_ADDRESS_FIXTURE` | `fixtures/addresses.json` | fixture のパス |
 | `JP_ADDRESS_REFRESH_SOURCE` | 現行世代の取り込み元 | データ更新のソース。未指定なら API・CLI とも現行世代の取り込み元を再構築します。同梱サンプルに戻すときだけ `--source fixture` を明示します |
-| `JP_ADDRESS_UPSTREAM` | `E:/AppDev/japanese-addresses-v2` | `generate:upstream` の取り込み元 |
+| `JP_ADDRESS_UPSTREAM` | 未設定 | `generate:upstream` の取り込み元 |
 | `JP_ADDRESS_UPSTREAM_COMMIT` | なし | 世代に記録する upstream の commit |
 | `VITE_API_URL` | 同一オリジン | WebUI から見た API の URL |
-| `VITE_INTERNAL_TILE_URL` | なし | WebUI の「社内タイル」の URL |
 
 ## 8. クライアント（Python / R）
 
@@ -245,7 +258,7 @@ pip install "clients/python[pandas]"
 from jp_address import JPAddressClient
 
 with JPAddressClient() as client:
-    result = client.normalize("広島県 高原町")
+    result = client.normalize("広島県 高原町")["result"]
     print(result["components"]["city"])
 
 # LAN 公開時は、最小権限の読み取りトークンと、別の管理トークンを渡します。
@@ -263,7 +276,7 @@ install.packages(c("httr2", "jsonlite"))
 library(jpaddress)
 
 client <- jpaddress_client()
-jpaddress_normalize(client, "広島県 高原町")
+jpaddress_normalize(client, "広島県 高原町")$result
 status <- jpaddress_batch_status(client, "<batch-id>")
 
 client <- jpaddress_client(token = "read-token", admin_token = "admin-token")
@@ -307,8 +320,6 @@ client <- jpaddress_client(token = "read-token", admin_token = "admin-token")
 - `JP_ADDRESS_HOST` を LAN アドレスにする場合は、`JP_ADDRESS_READ_TOKEN`、`JP_ADDRESS_ADMIN_TOKEN`、`JP_ADDRESS_CORS_ORIGINS` を必ず設定してください。未設定だと起動しません。
 - トークンは `Authorization: Bearer <token>` または `x-jp-address-token` ヘッダーで渡します。データ更新（`POST /v1/dataset/refresh`）には管理トークンが必要です。
 - ログには、住所本文、検索語、CSV のファイル名を記録しません。
-- 検索時に Geolonia の公開 API へ送信するコードはありません。
-- WebUI の地図で `OSM` を選ぶと、タイル取得のために OpenStreetMap のサーバーへ接続します（検索語は送りません）。
 
 ## 11. トラブルシューティング
 
@@ -327,9 +338,8 @@ client <- jpaddress_client(token = "read-token", admin_token = "admin-token")
 ## 12. ライセンスと出典
 
 - このリポジトリのソースコードは MIT ライセンスです（[LICENSE](LICENSE)）。
-- 住所データは別条件です。Geolonia 住所データは CC BY 4.0、その元データはデジタル庁のアドレス・ベース・レジストリと国土交通省の位置参照情報です。取り込んだデータや生成物を第三者へ提供する場合は、出典を明記してください。詳細と表記例は [NOTICE.md](NOTICE.md) を参照してください。
 - 住所データ本体は、このリポジトリに含まれません。
 
 ## 状態
 
-fixture による縦スライス、世代管理、API、CSV バッチ、WebUI、Python / R クライアントを含みます。全国データの取得・生成は明示コマンドが必要です。Geolonia の公開 API への依存や、暗黙のモデルへのフォールバックはありません。
+[統合検索の試験](tasks/issues/004.md) ・ [出典](NOTICE.md)

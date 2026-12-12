@@ -12,12 +12,15 @@ export const MATCH_LEVEL_RANK = {
   koaza: 5,
   block: 6,
   residence: 7,
+  place: 7,
+  station: 7,
+  railway_line: 0,
   parcel: 7
 } as const;
 
 export type MatchLevel = keyof typeof MATCH_LEVEL_RANK;
 export type PointLevel = MatchLevel;
-export type MatchKind = "administrative" | "residence" | "parcel";
+export type MatchKind = "place" | "railway_line" | "station" | "administrative" | "residence" | "parcel";
 export type Confidence = "high" | "medium" | "low";
 export type MatchType =
   | "exact"
@@ -67,6 +70,18 @@ export interface MatchEvidence {
 }
 
 export interface SearchResult {
+  census?: {source:string;key:string;kind:"reference"|"verified"|"unverified"};
+  place?: {kind:string;source:string;url:string;area:string;operator:string;source_id:string};
+  railway?: {
+    type: "station" | "line";
+    source: string;
+    group?: string;
+    lines?: string[];
+    operator?: string;
+    stations?: Array<{name:string;group:string;coordinates:[number,number]}>;
+    geometry?: {type:"Point";coordinates:[number,number]} | {type:"MultiLineString";coordinates:[number,number][][]};
+  };
+  inferred_from?: "place_name";
   id: string;
   address: string;
   normalized_address: string;
@@ -101,7 +116,15 @@ export interface SearchResponse {
   dataset_version?: string;
 }
 
+export interface NormalizeRequest extends SearchRequest {
+  kind?: "place" | "railway";
+}
+
 export interface NormalizeResponse {
+  results: SearchResult[];
+  candidate_count: number;
+  route: boolean;
+  generation_id: string;
   query: string;
   result: SearchResult | null;
 }
@@ -163,6 +186,7 @@ export interface RefreshJob {
 }
 
 export interface DatasetStatus {
+  coverage?: Record<string, { rows:number; located:number; missing:number }>;
   generation_id: string;
   dataset_version: string;
   dataset_updated?: string;
@@ -208,4 +232,27 @@ export function assertSearchRequest(value: unknown): asserts value is SearchRequ
   if (request.limit !== undefined && (!Number.isInteger(request.limit) || Number(request.limit) < 1 || Number(request.limit) > 100)) {
     throw new ContractError("limit must be an integer between 1 and 100");
   }
+}
+
+export interface ReverseRequest {
+  latitude: number;
+  longitude: number;
+  radius_m?: number;
+  limit?: number;
+}
+export interface ReverseResult {
+  components?: AddressComponents;
+  id: string;
+  address: string;
+  latitude: number;
+  longitude: number;
+  distance_m: number;
+  point_level: MatchLevel;
+}
+export interface ReverseResponse {
+  latitude: number;
+  longitude: number;
+  radius_m: number;
+  generation_id: string;
+  results: ReverseResult[];
 }

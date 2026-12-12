@@ -1,0 +1,5 @@
+polars==1.35.2
+google-cloud-storage==3.5.0
+requests==2.32.5
+pyproj==3.7.2
+numpy==2.3.5

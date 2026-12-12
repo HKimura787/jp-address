@@ -6,22 +6,28 @@
   "description": "React/Vite WebUI for the local jp-address service",
   "dependencies": {
     "@jp-address/contracts": "workspace:*",
+    "exceljs": "4.4.0",
     "leaflet": "1.9.4",
+    "papaparse": "5.5.3",
     "react": "18.3.1",
     "react-dom": "18.3.1"
   },
   "devDependencies": {
     "@types/leaflet": "1.9.14",
+    "@types/papaparse": "5.3.16",
     "@types/react": "18.3.18",
     "@types/react-dom": "18.3.5",
     "@vitejs/plugin-react": "4.3.4",
-    "vite": "6.0.11",
-    "typescript": "5.7.3"
+    "typescript": "5.7.3",
+    "vite": "6.0.11"
   },
-  "files": ["dist", "index.html"],
+  "files": [
+    "dist",
+    "index.html"
+  ],
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "node --test test/smoke.test.js",
+    "test": "node --import tsx --test test/*.test.js",
     "build": "vite build",
     "lint": "tsc --noEmit",
     "dev": "vite"
