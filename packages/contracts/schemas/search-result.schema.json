@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jp-address.local/schemas/search-result.schema.json",
+  "title": "Japanese address search result",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "address", "normalized_address", "components", "match_level", "match_level_rank", "point_level", "point_level_rank", "match_kind", "match_score", "score_version", "second_score", "score_gap", "confidence", "matched_terms", "match_type", "candidate_count"],
+  "properties": {
+    "id": { "type": "string" },
+    "address": { "type": "string" },
+    "normalized_address": { "type": "string" },
+    "components": { "$ref": "#/$defs/components" },
+    "latitude": { "type": "number" },
+    "longitude": { "type": "number" },
+    "match_level": { "enum": ["unmatched", "prefecture", "municipality", "oaza_cho", "chome", "koaza", "block", "residence", "parcel"] },
+    "match_level_rank": { "type": "integer", "minimum": 0, "maximum": 7 },
+    "point_level": { "enum": ["unmatched", "prefecture", "municipality", "oaza_cho", "chome", "koaza", "block", "residence", "parcel"] },
+    "point_level_rank": { "type": "integer", "minimum": 0, "maximum": 7 },
+    "match_kind": { "enum": ["administrative", "residence", "parcel"] },
+    "match_score": { "type": "number", "minimum": 0, "maximum": 1 },
+    "score_version": { "type": "string" },
+    "second_score": { "type": "number", "minimum": 0, "maximum": 1 },
+    "score_gap": { "type": "number", "minimum": 0, "maximum": 1 },
+    "confidence": { "enum": ["high", "medium", "low"] },
+    "matched_terms": { "type": "array", "items": { "$ref": "#/$defs/matchEvidence" } },
+    "match_type": { "enum": ["exact", "normalized", "county_omitted", "suffix_preserved_partial", "suffix_omitted", "generic_partial"] },
+    "candidate_count": { "type": "integer", "minimum": 0 },
+    "generation_id": { "type": "string" },
+    "dataset_version": { "type": "string" },
+    "dataset_updated": { "type": "string" },
+    "machiaza_id": { "type": "string" }
+  },
+  "$defs": {
+    "components": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "prefecture": { "type": "string" },
+        "county": { "type": "string" },
+        "city": { "type": "string" },
+        "ward": { "type": "string" },
+        "oaza_cho": { "type": "string" },
+        "chome": { "type": "string" },
+        "koaza": { "type": "string" },
+        "block": { "type": "string" },
+        "house_number": { "type": "string" },
+        "parcel_number": { "type": "string" },
+        "other": { "type": "string" }
+      }
+    },
+    "matchEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field", "input", "value", "match_type", "tier"],
+      "properties": {
+        "field": { "type": "string" },
+        "input": { "type": "string" },
+        "value": { "type": "string" },
+        "match_type": { "enum": ["exact", "normalized", "county_omitted", "suffix_preserved_partial", "suffix_omitted", "generic_partial"] },
+        "tier": { "type": "integer", "minimum": 1, "maximum": 6 }
+      }
+    }
+  }
+}

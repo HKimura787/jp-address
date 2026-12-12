@@ -1,0 +1,16 @@
+Package: jpaddress
+Type: Package
+Title: Client for the jp-address Local Japanese Address Service
+Version: 0.1.0
+Authors@R: person("jp-address", "Team", email = "maintainers@example.invalid", role = c("aut", "cre"))
+Description: Access the local jp-address REST API for Japanese address search,
+    normalization, and CSV batch geocoding.
+License: MIT
+Encoding: UTF-8
+LazyData: true
+Imports:
+    httr2,
+    jsonlite
+Suggests:
+    tibble
+RoxygenNote: 7.3.2

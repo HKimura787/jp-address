@@ -1,0 +1,34 @@
+:root { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #1d2733; background: #f3f6fa; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+.shell { max-width: 1100px; margin: 0 auto; padding: 24px; }
+header { margin-bottom: 20px; }
+h1 { margin: 0; }
+h2 { margin-top: 0; font-size: 1.1rem; }
+.panel { background: #fff; border: 1px solid #d9e1ea; border-radius: 12px; padding: 18px; margin-bottom: 18px; box-shadow: 0 2px 8px #182b3d10; }
+.dataset-summary, .dataset-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; font-size: .88rem; }
+.dataset-summary { margin-bottom: 10px; color: #475467; }
+.dataset-actions input { flex: 1 1 260px; }
+.search-form, .batch-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+input, select, button { border: 1px solid #b8c5d3; border-radius: 6px; padding: 8px 10px; font: inherit; }
+.search-form input { flex: 1 1 400px; }
+button { background: #155eef; color: #fff; border-color: #155eef; cursor: pointer; }
+button:disabled { opacity: .5; cursor: wait; }
+.error { color: #b42318; }
+.map-controls { margin: 12px 0; }
+.map, .map-placeholder { height: 280px; margin: 10px 0; border-radius: 8px; overflow: hidden; background: #eef2f6; }
+.map-placeholder { display: grid; place-items: center; color: #667085; }
+.result-card { padding: 12px 0; border-top: 1px solid #edf0f3; }
+.result-heading { display: flex; justify-content: space-between; gap: 12px; }
+.result-meta { color: #667085; font-size: .86rem; margin: 5px 0; }
+.components { display: flex; gap: 8px; flex-wrap: wrap; font-size: .84rem; }
+.components span { background: #f0f4f8; padding: 2px 6px; border-radius: 4px; }
+.confidence { padding: 2px 7px; border-radius: 12px; font-size: .75rem; }
+.confidence.high { background: #dcfae6; color: #067647; }.confidence.medium { background: #fef0c7; color: #b54708; }.confidence.low { background: #fee4e2; color: #b42318; }
+.preview { max-height: 150px; overflow: auto; background: #101828; color: #e4e7ec; padding: 10px; border-radius: 6px; }
+.progress { display: grid; gap: 6px; margin-top: 12px; }
+progress { width: 100%; }
+.hint { color: #667085; font-size: .84rem; margin-left: 8px; }
+.mapping { margin-top: 10px; }
+.mapping-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; padding: 10px 0; }
+.mapping-grid label { display: grid; gap: 4px; font-size: .84rem; }

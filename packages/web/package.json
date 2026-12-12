@@ -1,0 +1,29 @@
+{
+  "name": "@jp-address/web",
+  "version": "0.1.0",
+  "license": "MIT",
+  "type": "module",
+  "description": "React/Vite WebUI for the local jp-address service",
+  "dependencies": {
+    "@jp-address/contracts": "workspace:*",
+    "leaflet": "1.9.4",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@types/leaflet": "1.9.14",
+    "@types/react": "18.3.18",
+    "@types/react-dom": "18.3.5",
+    "@vitejs/plugin-react": "4.3.4",
+    "vite": "6.0.11",
+    "typescript": "5.7.3"
+  },
+  "files": ["dist", "index.html"],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/smoke.test.js",
+    "build": "vite build",
+    "lint": "tsc --noEmit",
+    "dev": "vite"
+  }
+}

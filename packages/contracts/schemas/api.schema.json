@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jp-address.local/schemas/api.schema.json",
+  "title": "jp-address API contracts",
+  "$defs": {
+    "components": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "prefecture": { "type": "string" }, "county": { "type": "string" }, "city": { "type": "string" }, "ward": { "type": "string" },
+        "oaza_cho": { "type": "string" }, "chome": { "type": "string" }, "koaza": { "type": "string" }, "block": { "type": "string" },
+        "house_number": { "type": "string" }, "parcel_number": { "type": "string" }, "other": { "type": "string" }
+      }
+    },
+    "matchEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field", "input", "value", "match_type", "tier"],
+      "properties": {
+        "field": { "type": "string" }, "input": { "type": "string" }, "value": { "type": "string" },
+        "match_type": { "$ref": "#/$defs/matchType" }, "tier": { "type": "integer", "minimum": 1, "maximum": 6 }
+      }
+    },
+    "matchType": { "enum": ["exact", "normalized", "county_omitted", "suffix_preserved_partial", "suffix_omitted", "generic_partial"] },
+    "matchLevel": { "enum": ["unmatched", "prefecture", "municipality", "oaza_cho", "chome", "koaza", "block", "residence", "parcel"] },
+    "matchKind": { "enum": ["administrative", "residence", "parcel"] },
+    "confidence": { "enum": ["high", "medium", "low"] },
+    "searchRequest": {
+      "type": "object", "additionalProperties": false, "required": ["query"],
+      "properties": { "query": { "type": "string", "minLength": 1, "maxLength": 500 }, "limit": { "type": "integer", "minimum": 1, "maximum": 100 }, "include_candidates": { "type": "boolean" } }
+    },
+    "searchResult": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "address", "normalized_address", "components", "match_level", "match_level_rank", "point_level", "point_level_rank", "match_kind", "match_score", "score_version", "second_score", "score_gap", "confidence", "matched_terms", "match_type", "candidate_count"],
+      "properties": {
+        "id": { "type": "string" }, "address": { "type": "string" }, "normalized_address": { "type": "string" }, "components": { "$ref": "#/$defs/components" },
+        "latitude": { "type": "number", "minimum": -90, "maximum": 90 }, "longitude": { "type": "number", "minimum": -180, "maximum": 180 },
+        "match_level": { "$ref": "#/$defs/matchLevel" }, "match_level_rank": { "type": "integer", "minimum": 0, "maximum": 7 },
+        "point_level": { "$ref": "#/$defs/matchLevel" }, "point_level_rank": { "type": "integer", "minimum": 0, "maximum": 7 }, "match_kind": { "$ref": "#/$defs/matchKind" },
+        "match_score": { "type": "number", "minimum": 0, "maximum": 1 }, "score_version": { "type": "string" }, "second_score": { "type": "number", "minimum": 0, "maximum": 1 },
+        "score_gap": { "type": "number", "minimum": 0, "maximum": 1 }, "confidence": { "$ref": "#/$defs/confidence" }, "matched_terms": { "type": "array", "items": { "$ref": "#/$defs/matchEvidence" } },
+        "match_type": { "$ref": "#/$defs/matchType" }, "candidate_count": { "type": "integer", "minimum": 0 }, "generation_id": { "type": "string" },
+        "dataset_version": { "type": "string" }, "dataset_updated": { "type": "string" }, "machiaza_id": { "type": "string" }
+      }
+    },
+    "searchResponse": {
+      "type": "object", "additionalProperties": false, "required": ["query", "normalized_query", "results", "candidate_count"],
+      "properties": { "query": { "type": "string" }, "normalized_query": { "type": "string" }, "results": { "type": "array", "items": { "$ref": "#/$defs/searchResult" } }, "candidate_count": { "type": "integer", "minimum": 0 }, "generation_id": { "type": "string" }, "dataset_version": { "type": "string" } }
+    },
+    "batchMapping": {
+      "type": "object", "additionalProperties": false,
+      "properties": { "address": { "type": "string" }, "prefecture": { "type": "string" }, "county": { "type": "string" }, "city": { "type": "string" }, "ward": { "type": "string" }, "oaza_cho": { "type": "string" }, "chome": { "type": "string" }, "koaza": { "type": "string" }, "block": { "type": "string" }, "house_number": { "type": "string" }, "parcel_number": { "type": "string" } }
+    },
+    "batchRequest": {
+      "type": "object", "additionalProperties": false,
+      "properties": { "csv": { "type": "string" }, "encoding": { "enum": ["utf-8", "utf-8-bom", "cp932"] }, "column_mapping": { "$ref": "#/$defs/batchMapping" }, "output_mode": { "enum": ["simple", "standard", "full"] }, "delimiter": { "type": "string", "minLength": 1, "maxLength": 1 } }
+    },
+    "batchJob": {
+      "type": "object", "additionalProperties": false, "required": ["id", "status", "created_at", "generation_id", "output_mode", "encoding", "total_rows", "processed_rows", "succeeded_rows", "ambiguous_rows", "unmatched_rows", "error_rows"],
+      "properties": {
+        "id": { "type": "string" }, "status": { "enum": ["queued", "running", "completed", "failed"] }, "created_at": { "type": "string" }, "started_at": { "type": "string" }, "finished_at": { "type": "string" }, "generation_id": { "type": "string" }, "output_mode": { "enum": ["simple", "standard", "full"] }, "encoding": { "type": "string" }, "delimiter": { "type": "string" }, "column_mapping": { "$ref": "#/$defs/batchMapping" }, "total_rows": { "type": "integer", "minimum": 0 }, "processed_rows": { "type": "integer", "minimum": 0 }, "succeeded_rows": { "type": "integer", "minimum": 0 }, "ambiguous_rows": { "type": "integer", "minimum": 0 }, "unmatched_rows": { "type": "integer", "minimum": 0 }, "error_rows": { "type": "integer", "minimum": 0 }, "error": { "type": "string" }
+      }
+    },
+    "refreshJob": {
+      "type": "object", "additionalProperties": false, "required": ["job_id", "status"],
+      "properties": {
+        "job_id": { "type": "string" }, "status": { "enum": ["running", "completed", "failed"] },
+        "phase": { "enum": ["loading", "validated", "writing", "verifying", "completed"] },
+        "progress": { "type": "number", "minimum": 0, "maximum": 1 }, "generation_id": { "type": "string" }, "error": { "type": "string" }
+      }
+    },
+    "datasetStatus": {
+      "type": "object", "additionalProperties": false, "required": ["generation_id", "dataset_version", "normalizer_version", "source", "record_count", "prefecture_count", "staleness", "checked_at", "refresh_available"],
+      "properties": { "generation_id": { "type": "string" }, "dataset_version": { "type": "string" }, "dataset_updated": { "type": "string" }, "normalizer_version": { "type": "string" }, "upstream_commit": { "type": "string" }, "source": { "type": "string" }, "record_count": { "type": "integer", "minimum": 0 }, "prefecture_count": { "type": "integer", "minimum": 0, "maximum": 47 }, "staleness": { "enum": ["fresh", "stale", "unknown"] }, "checked_at": { "type": "string" }, "refresh_available": { "type": "boolean" } }
+    },
+    "health": {
+      "type": "object", "additionalProperties": false, "required": ["status", "service", "sqlite", "normalizer_version", "checked_at"],
+      "properties": { "status": { "enum": ["ok", "degraded"] }, "service": { "type": "string" }, "generation_id": { "type": "string" }, "sqlite": { "enum": ["ok", "unavailable"] }, "normalizer_version": { "type": "string" }, "checked_at": { "type": "string" }, "error": { "type": "string" } }
+    }
+  }
+}

@@ -1,0 +1,110 @@
+openapi: 3.0.3
+info:
+  title: jp-address API
+  version: 0.1.0
+  description: Local-first Japanese address search and batch geocoding API.
+servers:
+  - url: http://127.0.0.1:8787
+paths:
+  /v1/health:
+    get:
+      responses:
+        '200': { description: Service health }
+        '503': { description: Dataset unavailable }
+  /v1/search:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SearchRequest'
+      responses:
+        '200':
+          description: Candidates. No match is a normal 200 with an empty results array.
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/SearchResponse' } }
+        '422': { description: Invalid request }
+        '503': { description: Dataset unavailable }
+  /v1/normalize:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SearchRequest'
+      responses:
+        '200': { description: Best candidate or null result, content: { application/json: { schema: { $ref: '#/components/schemas/NormalizeResponse' } } } }
+        '422': { description: Invalid request }
+  /v1/batches:
+    post:
+      description: Submit JSON csv text or multipart/form-data with one CSV file. Limit 100 MB and 100,000 rows.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchRequest'
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+                encoding: { type: string, enum: [utf-8, utf-8-bom, cp932] }
+                output_mode: { type: string, enum: [simple, standard, full] }
+                column_mapping: { type: string, description: JSON object such as {"address":"住所"} }
+      responses:
+        '202': { description: Queued job, with generation_id fixed at submission time }
+        '422': { description: Invalid CSV or request }
+  /v1/batches/{id}:
+    get:
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: Job status and progress }
+        '404': { description: Batch not found }
+  /v1/batches/{id}/result:
+    get:
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: UTF-8 CSV result }
+        '404': { description: Batch not found }
+        '422': { description: Result is not ready }
+  /v1/dataset:
+    get:
+      responses:
+        '200': { description: Current immutable generation status }
+        '503': { description: No current generation }
+  /v1/dataset/refresh:
+    post:
+      description: Explicit asynchronous refresh. LAN mode requires admin token.
+      responses:
+        '202': { description: Refresh job accepted, content: { application/json: { schema: { $ref: '#/components/schemas/RefreshJob' } } } }
+        '401': { description: Missing admin token }
+        '409': { description: Another refresh holds the single refresh lock }
+        '503': { description: Refresh failed while preserving current generation }
+  /v1/dataset/refresh/{id}:
+    get:
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: Asynchronous refresh status, content: { application/json: { schema: { $ref: '#/components/schemas/RefreshJob' } } } }
+        '404': { description: Refresh job not found }
+components:
+  schemas:
+    BatchRequest:
+      $ref: '../packages/contracts/schemas/api.schema.json#/$defs/batchRequest'
+    SearchRequest:
+      $ref: '../packages/contracts/schemas/api.schema.json#/$defs/searchRequest'
+    SearchResponse:
+      $ref: '../packages/contracts/schemas/api.schema.json#/$defs/searchResponse'
+    NormalizeResponse:
+      type: object
+      required: [query, result]
+      properties:
+        query: { type: string, minLength: 1, maxLength: 500 }
+        result: { nullable: true, allOf: [{ $ref: '#/components/schemas/SearchResult' }] }
+    SearchResult:
+      $ref: '../packages/contracts/schemas/api.schema.json#/$defs/searchResult'
+    RefreshJob:
+      $ref: '../packages/contracts/schemas/api.schema.json#/$defs/refreshJob'

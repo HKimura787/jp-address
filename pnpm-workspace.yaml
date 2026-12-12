@@ -1,0 +1,7 @@
+packages:
+  - packages/*
+  - clients/python
+  - clients/r
+allowBuilds:
+  better-sqlite3: true
+  esbuild: true

@@ -1,0 +1,27 @@
+{
+  "name": "@jp-address/cli",
+  "version": "0.1.0",
+  "license": "MIT",
+  "type": "module",
+  "bin": { "jp-address": "bin/jp-address.mjs" },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@jp-address/contracts": "workspace:*",
+    "@jp-address/core": "workspace:*",
+    "@jp-address/indexer": "workspace:*",
+    "@jp-address/server": "workspace:*"
+  },
+  "files": ["dist", "bin"],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.js",
+    "build": "tsc",
+    "lint": "tsc --noEmit",
+    "dev": "node dist/index.js"
+  }
+}

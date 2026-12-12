@@ -1,0 +1,30 @@
+{
+  "name": "jp-address",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local-first Japanese address search, normalization, and geocoding service.",
+  "license": "MIT",
+  "packageManager": "pnpm@9.15.0",
+  "engines": {
+    "node": "22.9.0",
+    "pnpm": ">=9"
+  },
+  "workspaces": ["packages/*"],
+  "scripts": {
+    "typecheck": "pnpm -r build && pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "build": "pnpm -r build",
+    "lint": "pnpm -r lint",
+    "check": "pnpm run typecheck && pnpm run test && pnpm run build",
+    "dev:server": "pnpm --filter @jp-address/server dev",
+    "dev:web": "pnpm --filter @jp-address/web dev",
+    "pack:public": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/pack-public.ps1",
+    "generate:fixture": "pnpm --filter @jp-address/indexer generate:fixture",
+    "generate:upstream": "pnpm --filter @jp-address/indexer generate:upstream"
+  },
+  "devDependencies": {
+    "@types/node": "22.10.2",
+    "tsx": "4.19.1",
+    "typescript": "5.7.3"
+  }
+}
